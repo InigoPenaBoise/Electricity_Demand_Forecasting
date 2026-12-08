@@ -2,6 +2,7 @@ import requests
 import pandas as pd
 import time
 import os
+import numpy as np
 from dotenv import load_dotenv
 
 load_dotenv()  # Carga las variables del archivo .env local
@@ -59,6 +60,35 @@ df_hourly = df_raw.pivot_table(
 df_hourly["period"] = pd.to_datetime(df_hourly["period"])
 df_hourly = df_hourly.sort_values("period").reset_index(drop=True)
 
+# Feature engineering
+df_hourly["hour"] = df_hourly["period"].dt.hour
+df_hourly["dayofweek"] = df_hourly["period"].dt.dayofweek          # 0=Monday, 6=Sunday
+df_hourly["is_weekend"] = (df_hourly["dayofweek"] >= 5).astype(int)
+df_hourly["month"] = df_hourly["period"].dt.month
+df_hourly["dayofyear"] = df_hourly["period"].dt.dayofyear
+
+df_hourly["hour_sin"] = np.sin(2 * np.pi * df_hourly["hour"] / 24.0)
+df_hourly["hour_cos"] = np.cos(2 * np.pi * df_hourly["hour"] / 24.0)
+df_hourly["doy_sin"] = np.sin(2 * np.pi * df_hourly["dayofyear"] / 365.25)
+df_hourly["doy_cos"] = np.cos(2 * np.pi * df_hourly["dayofyear"] / 365.25)
+
+for lag in [48, 72, 96, 120, 144, 168, 336]:
+    df_hourly[f"demand_lag_{lag}h"] = df_hourly["Demand"].shift(lag)
+        
+for lag in [48, 168]:
+    df_hourly[f"netgen_lag_{lag}h"] = df_hourly["Net generation"].shift(lag)
+    df_hourly[f"interchange_lag_{lag}h"] = df_hourly["Total interchange"].shift(lag)
+        
+shifted_demand = df_hourly["Demand"].shift(48)
+df_hourly["demand_roll24_mean"] = shifted_demand.rolling(24).mean()
+df_hourly["demand_roll24_max"]  = shifted_demand.rolling(24).max()
+df_hourly["demand_roll24_min"]  = shifted_demand.rolling(24).min()
+df_hourly["demand_roll168_mean"] = shifted_demand.rolling(168).mean()
+df_hourly["demand_roll168_std"]  = shifted_demand.rolling(168).std()
+    
+df_hourly["demand_diff_48h_vs_168h"] = df_hourly["demand_lag_48h"] - df_hourly["demand_lag_168h"]
+
+
 # Guardar en CSV local para trabajar rápido sin volver a llamar a la API
-df_hourly.to_csv("ipco_hourly_2022_2026.csv", index=False)
+df_hourly.to_csv("data/ipco_hourly_2022_2026.csv", index=False)
 print("Listo. Shape final:", df_hourly.shape)
